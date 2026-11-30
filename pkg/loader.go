@@ -7,7 +7,6 @@ import (
 	"github.com/chainreactors/parsers"
 	"github.com/chainreactors/utils"
 	"github.com/chainreactors/utils/iutils"
-	"github.com/chainreactors/words/mask"
 	"gopkg.in/yaml.v3"
 	"strings"
 )
@@ -49,6 +48,7 @@ func Load() error {
 }
 
 func LoadKeyword() error {
+	Keywords = make(map[string][]string)
 	// load mask
 	var err error
 	var commonKeyword map[string]interface{}
@@ -83,11 +83,13 @@ func LoadKeyword() error {
 		}
 		Keywords[k] = tmplist
 	}
-	mask.SpecialWords = Keywords
+	SnapshotBuiltinKeywords()
+	ReloadInstanceKeywords()
 	return nil
 }
 
 func LoadRules() error {
+	Rules = make(map[string]string)
 	var err error
 	var data map[string]interface{}
 	err = yaml.Unmarshal(LoadConfig("zombie_rule"), &data)
@@ -97,6 +99,8 @@ func LoadRules() error {
 	for k, v := range data {
 		Rules[k] = v.(string)
 	}
+	SnapshotBuiltinRules()
+	ReloadInstanceRules()
 	return nil
 }
 

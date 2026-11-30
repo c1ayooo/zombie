@@ -64,7 +64,7 @@ run `go mod tidy` there, and rebuild both repositories.
 
 | Upstream file | Patch | Budget | Reason | Test | Rollback |
 | --- | --- | --- | --- | --- | --- |
-| `pkg/loader.go` | `LoadFingers` returns the live fingerprint engine when a source is installed; `LoadTemplates` registers the live templates instead of unmarshalling the bytes; `LoadRules`/`LoadKeyword` rebuild their maps (they used to only overwrite) and then re-apply the instance rule/keyword layers | 14 added lines, 2 removed (measured against the maintained base `0d0df6f`) | `pkg.Load()` rebuilds both sets from the resource bytes on every call, so instance rules never reach a call. The sources and the registration logic live in the fork-owned `pkg/live.go`; the hook is only the early return | `go test ./...` plus the engine's `TestHotFingerIsUsedByTheNextZombieServiceCheck` and `TestHotZombieTemplateIsListedByTheNextZombieCall` (cyber-harness `tools/scan/engine`) | delete the two early-return blocks; `pkg.Load()` is back on the bytes |
+| `pkg/loader.go` | `LoadFingers` returns the live fingerprint engine when a source is installed; `LoadTemplates` registers the live templates instead of unmarshalling the bytes; `LoadRules`/`LoadKeyword` rebuild their maps (they used to only overwrite) and then re-apply the instance rule/keyword layers; `LoadPorts` merges the instance port presets over the parsed built-ins | 15 added lines, 2 removed (measured against the maintained base `0d0df6f`) | `pkg.Load()` rebuilds both sets from the resource bytes on every call, so instance rules never reach a call. The sources and the registration logic live in the fork-owned `pkg/live.go`; the hook is only the early return | `go test ./...` plus the engine's `TestHotFingerIsUsedByTheNextZombieServiceCheck` and `TestHotZombieTemplateIsListedByTheNextZombieCall` (cyber-harness `tools/scan/engine`) | delete the two early-return blocks; `pkg.Load()` is back on the bytes |
 
 ### Local patches
 
@@ -82,6 +82,12 @@ run `go mod tidy` there, and rebuild both repositories.
   runtime interfaces (add / remove / replace / reload for each resource kind)
   land here in later tickets. They are fork-owned files, not edits to upstream
   files.
+- `pkg/additions_ports.go` — the port-preset instance layer:
+  `SetInstancePortPresets` / `AddInstancePortPreset` /
+  `RemoveInstancePortPreset` / `InstancePortPresets`, plus
+  `mergeInstancePortPresets`, which `LoadPorts` calls with the parsed
+  built-ins. The global it rebuilds is `fingers/resources.PrePort`; the name
+  is the preset name, matched case-insensitively.
 - `pkg/layers.go` — the instance rule and keyword layers: `SetInstanceRules`
   / `AddInstanceRule` / `RemoveInstanceRule` / `InstanceRules` and the same
   four for keywords, the built-in snapshots and the reload hooks the loader

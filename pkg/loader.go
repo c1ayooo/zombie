@@ -101,6 +101,10 @@ func LoadRules() error {
 }
 
 func LoadTemplates() error {
+	if live, ok := liveTemplates(); ok {
+		registerLiveTemplates(live)
+		return nil
+	}
 	var err error
 	var content []byte
 	content = LoadConfig("zombie_template")
@@ -148,6 +152,10 @@ func LoadPorts() error {
 }
 
 func LoadFingers() error {
+	if engine := liveFingers(); engine != nil {
+		FingersEngine = engine
+		return nil
+	}
 	resources.FingersHTTPData = LoadConfig("http")
 	resources.FingersSocketData = LoadConfig("socket")
 	engine, err := fingers.NewFingersEngine(resources.FingersHTTPData, resources.FingersSocketData, resources.PortData)

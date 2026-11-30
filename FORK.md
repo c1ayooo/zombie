@@ -62,16 +62,19 @@ run `go mod tidy` there, and rebuild both repositories.
 
 ### Registered upstream files by exact path
 
-None. The maintained branch adds no hooks to upstream files; it carries only
-fork-owned new files.
-
 | Upstream file | Patch | Budget | Reason | Test | Rollback |
 | --- | --- | --- | --- | --- | --- |
-| — | — | — | — | — | — |
+| `pkg/loader.go` | `LoadFingers` returns the live fingerprint engine when a source is installed; `LoadTemplates` registers the live templates instead of unmarshalling the bytes | 8 added lines (4 + 4) | `pkg.Load()` rebuilds both sets from the resource bytes on every call, so instance rules never reach a call. The sources and the registration logic live in the fork-owned `pkg/live.go`; the hook is only the early return | `go test ./...` plus the engine's `TestHotFingerIsUsedByTheNextZombieServiceCheck` and `TestHotZombieTemplateIsListedByTheNextZombieCall` (cyber-harness `tools/scan/engine`) | delete the two early-return blocks; `pkg.Load()` is back on the bytes |
 
 ### Local patches
 
-None.
+- **Live rule sources (2026-12-01, 4zrcin ticket 37-06).** With no source
+  installed, `pkg.Load()` behaves exactly as before. With one installed,
+  `LoadFingers` takes the engine the source holds now and `LoadTemplates`
+  registers the `info.zombie` templates it holds now, already compiled by the
+  caller's engine. `registerLiveTemplates` also withdraws the services,
+  template-map entries and parser aliases of templates that are gone, because
+  the process globals are never rebuilt from scratch; see `pkg/live.go`.
 
 ### Fork-owned files
 
@@ -79,6 +82,11 @@ None.
   runtime interfaces (add / remove / replace / reload for each resource kind)
   land here in later tickets. They are fork-owned files, not edits to upstream
   files.
+- `pkg/live.go` — the live sources: `SetLiveFingers` / `SetLiveTemplates`
+  (called by the SDK wrapper in 4zgears), the accessors `Load` reads, and
+  `registerLiveTemplates`, which registers the live `info.zombie` set and
+  withdraws what a previous live load registered and the engine no longer
+  holds.
 
 ## Tests
 

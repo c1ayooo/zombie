@@ -64,7 +64,7 @@ run `go mod tidy` there, and rebuild both repositories.
 
 | Upstream file | Patch | Budget | Reason | Test | Rollback |
 | --- | --- | --- | --- | --- | --- |
-| `pkg/loader.go` | `LoadFingers` returns the live fingerprint engine when a source is installed; `LoadTemplates` registers the live templates instead of unmarshalling the bytes; `LoadRules`/`LoadKeyword` rebuild their maps (they used to only overwrite) and then re-apply the instance rule/keyword layers; `LoadPorts` merges the instance port presets over the parsed built-ins | 15 added lines, 2 removed (measured against the maintained base `0d0df6f`) | `pkg.Load()` rebuilds both sets from the resource bytes on every call, so instance rules never reach a call. The sources and the registration logic live in the fork-owned `pkg/live.go`; the hook is only the early return | `go test ./...` plus the engine's `TestHotFingerIsUsedByTheNextZombieServiceCheck` and `TestHotZombieTemplateIsListedByTheNextZombieCall` (cyber-harness `tools/scan/engine`) | delete the two early-return blocks; `pkg.Load()` is back on the bytes |
+| `pkg/loader.go` | `LoadFingers` returns the live fingerprint engine when a source is installed; `LoadTemplates` registers the live templates instead of unmarshalling the bytes; `LoadRules`/`LoadKeyword` parse into a temporary map, install it only on success, and then re-apply the instance rule/keyword layers; the keyword install merges into the shared `mask.SpecialWords` map instead of replacing it; `LoadPorts` merges the instance port presets over the parsed built-ins | 17 added lines, 6 removed (measured against the maintained base `0d0df6f`) | `pkg.Load()` rebuilds both sets from the resource bytes on every call, so instance rules never reach a call. The sources and the registration logic live in the fork-owned `pkg/live.go`; the hook is only the early return | `go test ./...` plus the engine's `TestHotFingerIsUsedByTheNextZombieServiceCheck` and `TestHotZombieTemplateIsListedByTheNextZombieCall` (cyber-harness `tools/scan/engine`) | delete the two early-return blocks; `pkg.Load()` is back on the bytes |
 
 ### Local patches
 
@@ -74,7 +74,12 @@ run `go mod tidy` there, and rebuild both repositories.
   registers the `info.zombie` templates it holds now, already compiled by the
   caller's engine. `registerLiveTemplates` also withdraws the services,
   template-map entries and parser aliases of templates that are gone, because
-  the process globals are never rebuilt from scratch; see `pkg/live.go`.
+  the process globals are never rebuilt from scratch; see `pkg/live.go`. The
+  `parsers.ZombieMap` is shared with gogo, so an alias is withdrawn only when
+  its current value is the removed zombie service. (2026-12-01, ticket 37-24:
+  the keyword install merges into the shared `mask.SpecialWords` map instead of
+  replacing it, a failed parse leaves the previous globals in place, and a
+  live finger source that returns nil no longer falls back to the bytes.)
 
 ### Fork-owned files
 

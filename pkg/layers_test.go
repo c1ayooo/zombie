@@ -1,6 +1,7 @@
 package pkg
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/chainreactors/words/mask"
@@ -149,5 +150,73 @@ func TestInstanceKeywordsLayer(t *testing.T) {
 	values[0] = "changed"
 	if got := InstanceKeywords()["second"]; len(got) != 1 || got[0] != "two" {
 		t.Fatal("InstanceKeywords returned an aliased value")
+	}
+}
+
+// mask.SpecialWords is shared with spray in the engine process. A zombie load
+// must merge its keys into the existing map instead of replacing it, and a
+// zombie key it drops must be removed from the map.
+func TestLoadKeywordMergesMaskInsteadOfReplacing(t *testing.T) {
+	freshLayers(t)
+	mask.SpecialWords["foreign-key"] = []string{"foreign-value"}
+	t.Cleanup(func() { delete(mask.SpecialWords, "foreign-key") })
+
+	if err := LoadKeyword(); err != nil {
+		t.Fatalf("LoadKeyword: %v", err)
+	}
+	if _, ok := mask.SpecialWords["foreign-key"]; !ok {
+		t.Fatal("LoadKeyword replaced mask.SpecialWords and dropped another library's key")
+	}
+
+	AddInstanceKeyword("brick_kw", []string{"kwone"})
+	if _, ok := mask.SpecialWords["foreign-key"]; !ok {
+		t.Fatal("AddInstanceKeyword dropped another library's key")
+	}
+	RemoveInstanceKeyword("brick_kw")
+	if _, ok := mask.SpecialWords["brick_kw"]; ok {
+		t.Fatal("a removed zombie keyword is still in mask.SpecialWords")
+	}
+	if _, ok := mask.SpecialWords["foreign-key"]; !ok {
+		t.Fatal("RemoveInstanceKeyword dropped another library's key")
+	}
+}
+
+func TestLoadKeywordAndRulesKeepGlobalsOnParseError(t *testing.T) {
+	freshLayers(t)
+	beforeKeyword := append([]string(nil), Keywords["common_pwd"]...)
+	beforeMask := append([]string(nil), mask.SpecialWords["common_pwd"]...)
+	beforeRule := Rules["weakpass"]
+	if len(beforeKeyword) == 0 || beforeRule == "" {
+		t.Fatal("the built-in keyword/rule is missing")
+	}
+
+	SetResourceProvider(func(typ string) []byte {
+		switch typ {
+		case "zombie_common", "zombie_rule":
+			return []byte("broken: [")
+		}
+		return nil
+	})
+	t.Cleanup(func() {
+		SetResourceProvider(nil)
+		_ = LoadKeyword()
+		_ = LoadRules()
+	})
+
+	if err := LoadKeyword(); err == nil {
+		t.Fatal("LoadKeyword accepted a malformed zombie_common")
+	}
+	if !reflect.DeepEqual(Keywords["common_pwd"], beforeKeyword) {
+		t.Fatalf("Keywords changed on the error path: %v; want %v", Keywords["common_pwd"], beforeKeyword)
+	}
+	if !reflect.DeepEqual(mask.SpecialWords["common_pwd"], beforeMask) {
+		t.Fatalf("mask.SpecialWords changed on the error path: %v; want %v", mask.SpecialWords["common_pwd"], beforeMask)
+	}
+
+	if err := LoadRules(); err == nil {
+		t.Fatal("LoadRules accepted a malformed zombie_rule")
+	}
+	if got := Rules["weakpass"]; got != beforeRule {
+		t.Fatalf("Rules changed on the error path: %q; want %q", got, beforeRule)
 	}
 }

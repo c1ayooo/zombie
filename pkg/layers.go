@@ -31,6 +31,7 @@ type keywordLayer struct {
 	builtin  map[string][]string
 	instance map[string][]string
 	applied  map[string]bool
+	maskKeys map[string]bool // keys this layer put into mask.SpecialWords
 }
 
 var (
@@ -156,6 +157,44 @@ func restoreRuleLocked(name string) {
 	delete(Rules, name)
 }
 
+// syncMaskWordsLocked merges the zombie keyword keys into the words mask's
+// process-global map. The map is shared with spray in the engine process, so
+// replacing it would drop the other library's keys; only the keys this layer
+// owns are removed when zombie drops them.
+func syncMaskWordsLocked() {
+	if mask.SpecialWords == nil {
+		mask.SpecialWords = make(map[string][]string)
+	}
+	for name := range keywordInstances.maskKeys {
+		if _, keep := Keywords[name]; !keep {
+			delete(mask.SpecialWords, name)
+		}
+	}
+	for name, values := range Keywords {
+		mask.SpecialWords[name] = append([]string(nil), values...)
+	}
+	keywordInstances.maskKeys = make(map[string]bool, len(Keywords))
+	for name := range Keywords {
+		keywordInstances.maskKeys[name] = true
+	}
+}
+
+// installLoadedKeywords publishes a fully parsed keyword set and re-applies
+// the instance layer. A load that fails before this point leaves the previous
+// globals untouched.
+func installLoadedKeywords(next map[string][]string) {
+	Keywords = next
+	SnapshotBuiltinKeywords()
+	ReloadInstanceKeywords()
+}
+
+// installLoadedRules is the rule-set counterpart of installLoadedKeywords.
+func installLoadedRules(next map[string]string) {
+	Rules = next
+	SnapshotBuiltinRules()
+	ReloadInstanceRules()
+}
+
 // SnapshotBuiltinKeywords records Keywords as the built-in set. LoadKeyword
 // calls it right after the bytes rebuilt Keywords and before the instance
 // layer is put back.
@@ -184,7 +223,7 @@ func ReloadInstanceKeywords() {
 	for name := range keywordInstances.instance {
 		keywordInstances.applied[name] = true
 	}
-	mask.SpecialWords = Keywords
+	syncMaskWordsLocked()
 }
 
 // SetInstanceKeywords replaces the whole instance keyword layer.
@@ -211,7 +250,7 @@ func SetInstanceKeywords(next map[string][]string) {
 	for name := range instance {
 		keywordInstances.applied[name] = true
 	}
-	mask.SpecialWords = Keywords
+	syncMaskWordsLocked()
 }
 
 // AddInstanceKeyword adds or replaces one keyword of the instance layer.
@@ -231,7 +270,7 @@ func AddInstanceKeyword(name string, values []string) {
 	keywordInstances.instance[name] = append([]string(nil), values...)
 	keywordInstances.applied[name] = true
 	Keywords[name] = append([]string(nil), values...)
-	mask.SpecialWords = Keywords
+	syncMaskWordsLocked()
 }
 
 // RemoveInstanceKeyword drops one keyword of the instance layer and puts the
@@ -245,7 +284,7 @@ func RemoveInstanceKeyword(name string) {
 		restoreKeywordLocked(name)
 		delete(keywordInstances.applied, name)
 	}
-	mask.SpecialWords = Keywords
+	syncMaskWordsLocked()
 }
 
 // InstanceKeywords returns a copy of the instance keyword layer.

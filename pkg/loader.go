@@ -48,7 +48,7 @@ func Load() error {
 }
 
 func LoadKeyword() error {
-	Keywords = make(map[string][]string)
+	next := make(map[string][]string)
 	// load mask
 	var err error
 	var commonKeyword map[string]interface{}
@@ -62,7 +62,7 @@ func LoadKeyword() error {
 		for i, vv := range v.([]interface{}) {
 			t[i] = iutils.ToString(vv)
 		}
-		Keywords[k] = t
+		next[k] = t
 	}
 
 	var defaultKeyword map[string]interface{}
@@ -74,22 +74,21 @@ func LoadKeyword() error {
 		var tmplist []string
 		for _, i := range v.([]interface{}) {
 			if i == "{{common_pwd}}" {
-				tmplist = append(tmplist, Keywords["common_pwd"]...)
+				tmplist = append(tmplist, next["common_pwd"]...)
 			} else if i == "{{blank}}" {
 				tmplist = append(tmplist, "")
 			} else {
 				tmplist = append(tmplist, iutils.ToString(i))
 			}
 		}
-		Keywords[k] = tmplist
+		next[k] = tmplist
 	}
-	SnapshotBuiltinKeywords()
-	ReloadInstanceKeywords()
+	installLoadedKeywords(next)
 	return nil
 }
 
 func LoadRules() error {
-	Rules = make(map[string]string)
+	next := make(map[string]string)
 	var err error
 	var data map[string]interface{}
 	err = yaml.Unmarshal(LoadConfig("zombie_rule"), &data)
@@ -97,10 +96,9 @@ func LoadRules() error {
 		return err
 	}
 	for k, v := range data {
-		Rules[k] = v.(string)
+		next[k] = v.(string)
 	}
-	SnapshotBuiltinRules()
-	ReloadInstanceRules()
+	installLoadedRules(next)
 	return nil
 }
 
@@ -157,7 +155,7 @@ func LoadPorts() error {
 }
 
 func LoadFingers() error {
-	if engine := liveFingers(); engine != nil {
+	if engine, installed := liveFingers(); installed {
 		FingersEngine = engine
 		return nil
 	}

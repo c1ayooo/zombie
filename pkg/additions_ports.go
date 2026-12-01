@@ -22,6 +22,7 @@ type portLayer struct {
 	sync.RWMutex
 	builtin  []*utils.PortConfig
 	instance []*utils.PortConfig
+	ready    bool // a Load* has captured the built-ins
 }
 
 var portInstances = &portLayer{}
@@ -52,6 +53,7 @@ func mergeInstancePortPresets(builtin []*utils.PortConfig) []*utils.PortConfig {
 	portInstances.Lock()
 	defer portInstances.Unlock()
 	portInstances.builtin = clonePortConfigs(builtin)
+	portInstances.ready = true
 	return mergedPortPresetsLocked()
 }
 
@@ -80,6 +82,12 @@ func mergedPortPresetsLocked() []*utils.PortConfig {
 
 // rebuildPortPresetsLocked puts the merged set into the process global.
 func rebuildPortPresetsLocked() {
+	if !portInstances.ready {
+		// The first Load* has not captured the built-ins yet; publishing here
+		// would drop them from the process global until that Load*. The next
+		// merge publishes the built-ins and the instance layer together.
+		return
+	}
 	resources.PrePort = utils.NewPortPreset(mergedPortPresetsLocked())
 }
 

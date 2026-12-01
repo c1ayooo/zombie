@@ -50,14 +50,14 @@ func SetLiveTemplates(source TemplatesSource) {
 }
 
 // liveFingers returns the engine the installed source holds now, or nil.
-func liveFingers() *fingers.FingersEngine {
+func liveFingers() (*fingers.FingersEngine, bool) {
 	liveSources.RLock()
 	source := liveSources.fingers
 	liveSources.RUnlock()
 	if source == nil {
-		return nil
+		return nil, false
 	}
-	return source()
+	return source(), true
 }
 
 // liveTemplates returns the templates the installed source holds now and
@@ -114,8 +114,14 @@ func registerLiveTemplates(live []*templates.Template) {
 		}
 		delete(TemplateMap, name)
 	}
-	for alias := range previousAliases {
-		if _, ok := aliases[alias]; !ok {
+	for alias, target := range previousAliases {
+		if _, keep := aliases[alias]; keep {
+			continue
+		}
+		// The map is shared with gogo in the engine process. Only remove an
+		// alias this withdrawal owns; another library may have written it
+		// after the live load.
+		if current, ok := parsers.ZombieMap[alias]; ok && current == target {
 			delete(parsers.ZombieMap, alias)
 		}
 	}
